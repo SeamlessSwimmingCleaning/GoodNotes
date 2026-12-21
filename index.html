@@ -4,7 +4,7 @@
 <meta charset="utf-8">
   <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>GoodNotes</title>
 <meta name="apple-mobile-web-app-title" content="GoodNotes">
 <meta name="theme-color" content="#f7f1e6">
@@ -103,8 +103,13 @@
   .thumb:hover .x{display:grid}
   .add-page{width:62px;height:80px;border:1px dashed #c9bda9;border-radius:3px;color:var(--muted);font-size:20px}
   .add-page:hover{background:#f6f0e4}
-  .stage{flex:1;position:relative;overflow:hidden}
-  .page{position:absolute;left:50%;top:0;transform-origin:top center;width:816px;height:1056px;
+  .stage{flex:1;position:relative;overflow:auto;overscroll-behavior:none;touch-action:pan-x pan-y}
+  .canvas-shell{position:absolute;top:12px;transform-origin:top left}
+  .zoom-controls{display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:99px;padding:2px;background:var(--card)}
+  .zoom-controls .icon-btn{width:28px;height:28px;border-radius:50%;font-size:15px}
+  .zoom-controls button{font:inherit}
+  #zoom-label{min-width:44px;text-align:center;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .page{position:absolute;left:0;top:0;transform-origin:top left;width:816px;height:1056px;
         background:#fff;border-radius:3px;overflow:hidden;
         box-shadow:0 2px 6px rgba(58,43,30,.14),0 24px 60px -24px rgba(58,43,30,.45)}
   .page canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -222,16 +227,23 @@
     <select id="paper" aria-label="Paper"></select>
     <input id="bg" type="color" aria-label="Page colour" value="#ffffff">
     <span id="saved" class="saved">Saved</span>
+    <div class="zoom-controls" aria-label="Page zoom">
+      <button id="zoom-out" class="icon-btn" title="Zoom out" aria-label="Zoom out">&#8722;</button>
+      <button id="zoom-reset" title="Reset zoom" aria-label="Reset zoom"><span id="zoom-label">100%</span></button>
+      <button id="zoom-in" class="icon-btn" title="Zoom in" aria-label="Zoom in">+</button>
+    </div>
     <button id="undo" class="icon-btn" title="Undo">&#8630;</button>
     <button id="redo" class="icon-btn" title="Redo">&#8631;</button>
   </header>
   <div class="ed-body">
     <aside id="strip" class="strip"></aside>
     <main id="stage" class="stage">
-      <div id="page" class="page">
-        <canvas id="base" width="816" height="1056"></canvas>
-        <div id="layer" class="layer"></div>
-        <canvas id="live" width="816" height="1056"></canvas>
+      <div id="canvas-shell" class="canvas-shell">
+        <div id="page" class="page">
+          <canvas id="base" width="816" height="1056"></canvas>
+          <div id="layer" class="layer"></div>
+          <canvas id="live" width="816" height="1056"></canvas>
+        </div>
       </div>
       <div class="tools">
         <div class="tools-in">
@@ -339,6 +351,8 @@
   var history = {};
   var saveTimer = null;
   var pendingDelete = null;
+  var fitScale = 1, zoom = 1;
+  var MIN_ZOOM = 0.5, MAX_ZOOM = 4;
 
   /* ---------- storage ---------- */
   function load() {
@@ -490,8 +504,40 @@
     var pad = 24;
     var s = Math.min((stage.clientWidth - pad) / W, (stage.clientHeight - pad) / H);
     if (!isFinite(s) || s <= 0) s = 0.4;
-    $("#page").style.transform = "translateX(-50%) scale(" + s + ")";
-    return s;
+    fitScale = s;
+    applyPageZoom();
+    return fitScale * zoom;
+  }
+  function applyPageZoom() {
+    var stage = $("#stage"), shell = $("#canvas-shell"), page = $("#page");
+    var scale = fitScale * zoom;
+    var width = W * scale, height = H * scale;
+    var left = Math.max(12, (stage.clientWidth - width) / 2);
+    shell.style.width = width + "px";
+    shell.style.height = height + "px";
+    shell.style.left = left + "px";
+    page.style.transform = "scale(" + scale + ")";
+    $("#zoom-label").textContent = Math.round(zoom * 100) + "%";
+  }
+  function applyZoom(nextZoom, focalX, focalY) {
+    var stage = $("#stage"), shell = $("#canvas-shell");
+    var oldScale = fitScale * zoom;
+    var rect = stage.getBoundingClientRect();
+    if (typeof focalX !== "number") focalX = stage.clientWidth / 2;
+    if (typeof focalY !== "number") focalY = stage.clientHeight / 2;
+    var oldLeft = parseFloat(shell.style.left) || 0;
+    var oldTop = parseFloat(shell.style.top) || 12;
+    var pageX = (stage.scrollLeft + focalX - oldLeft) / oldScale;
+    var pageY = (stage.scrollTop + focalY - oldTop) / oldScale;
+
+    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
+    applyPageZoom();
+
+    var newScale = fitScale * zoom;
+    var newLeft = parseFloat(shell.style.left) || 0;
+    var newTop = parseFloat(shell.style.top) || 12;
+    stage.scrollLeft = pageX * newScale + newLeft - focalX;
+    stage.scrollTop = pageY * newScale + newTop - focalY;
   }
   function renderPage() {
     var p = page(); if (!p) return;
@@ -1061,6 +1107,66 @@
   });
   $("#undo").addEventListener("click", undo);
   $("#redo").addEventListener("click", redo);
+  $("#zoom-in").addEventListener("click", function () { applyZoom(zoom + 0.25); });
+  $("#zoom-out").addEventListener("click", function () { applyZoom(zoom - 0.25); });
+  $("#zoom-reset").addEventListener("click", function () {
+    zoom = 1;
+    applyPageZoom();
+    stage.scrollLeft = 0;
+    stage.scrollTop = 0;
+  });
+
+  var stage = $("#stage");
+  stage.addEventListener("wheel", function (e) {
+    if ($("#editor").classList.contains("hidden")) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      var rect = stage.getBoundingClientRect();
+      var factor = Math.exp(-e.deltaY * 0.002);
+      applyZoom(zoom * factor, e.clientX - rect.left, e.clientY - rect.top);
+    }
+  }, { passive: false });
+
+  var pinchPointers = {}, pinchState = null;
+  stage.addEventListener("pointerdown", function (e) {
+    if (e.pointerType !== "touch") return;
+    pinchPointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var ids = Object.keys(pinchPointers);
+    if (ids.length === 2) {
+      liveStroke = null;
+      clearLive();
+      var a = pinchPointers[ids[0]], b = pinchPointers[ids[1]];
+      var rect = stage.getBoundingClientRect();
+      var mx = (a.x + b.x) / 2 - rect.left;
+      var my = (a.y + b.y) / 2 - rect.top;
+      pinchState = {
+        distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        zoom: zoom,
+        x: mx,
+        y: my
+      };
+    }
+  });
+  stage.addEventListener("pointermove", function (e) {
+    if (!pinchPointers[e.pointerId]) return;
+    pinchPointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var ids = Object.keys(pinchPointers);
+    if (ids.length === 2 && pinchState) {
+      e.preventDefault();
+      var a = pinchPointers[ids[0]], b = pinchPointers[ids[1]];
+      var rect = stage.getBoundingClientRect();
+      var mx = (a.x + b.x) / 2 - rect.left;
+      var my = (a.y + b.y) / 2 - rect.top;
+      var distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      applyZoom(pinchState.zoom * distance / pinchState.distance, mx, my);
+    }
+  }, { passive: false });
+  function endPinch(e) {
+    delete pinchPointers[e.pointerId];
+    if (Object.keys(pinchPointers).length < 2) pinchState = null;
+  }
+  stage.addEventListener("pointerup", endPinch);
+  stage.addEventListener("pointercancel", endPinch);
 
   var live = $("#live");
   live.addEventListener("pointerdown", onDown);
@@ -1080,6 +1186,15 @@
     }
     var tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || e.target.isContentEditable) return;
+    if (!$("#editor").classList.contains("hidden") && (e.key === "+" || e.key === "=")) {
+      e.preventDefault(); applyZoom(zoom + 0.25); return;
+    }
+    if (!$("#editor").classList.contains("hidden") && e.key === "-") {
+      e.preventDefault(); applyZoom(zoom - 0.25); return;
+    }
+    if (!$("#editor").classList.contains("hidden") && (e.key === "0" || e.key === "Home")) {
+      e.preventDefault(); zoom = 1; applyPageZoom(); return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) redo(); else undo();
