@@ -21,9 +21,11 @@
   *{box-sizing:border-box}
   html,body{height:100%}
   body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif;
-       -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+       -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+       -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-  input{font:inherit;color:inherit}
+  input,textarea,select{font:inherit;color:inherit}
+  input,textarea{ -webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
   .hidden{display:none !important}
   .serif{font-family:Fraunces,Georgia,serif}
 
