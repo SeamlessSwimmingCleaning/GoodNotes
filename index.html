@@ -1083,6 +1083,111 @@
     }
   });
 
+  /* ---------- move improvements ---------- */
+  select = function (id) {
+    selected = id;
+    var items = $("#layer").querySelectorAll("[data-id]");
+    for (var i = 0; i < items.length; i++) items[i].classList.toggle("sel", items[i].dataset.id === id);
+    if (!$("#layer .del-item")) {
+      var del = document.createElement("button");
+      del.className = "del-item";
+      del.textContent = "Delete";
+      del.addEventListener("click", removeSelected);
+      $("#layer").appendChild(del);
+    }
+  };
+  startDrag = function (e, item, el) {
+    var scale = fitPage();
+    var sx = e.clientX, sy = e.clientY, ox = item.x, oy = item.y;
+    var maxX = Math.max(0, W - el.offsetWidth), maxY = Math.max(0, H - el.offsetHeight);
+    var moved = false;
+    dragging = true;
+    el.style.cursor = "grabbing";
+    function move(ev) {
+      var x = Math.max(0, Math.min(maxX, ox + (ev.clientX - sx) / scale));
+      var y = Math.max(0, Math.min(maxY, oy + (ev.clientY - sy) / scale));
+      if (!moved && (x !== ox || y !== oy)) { pushHistory(); moved = true; }
+      item.x = x;
+      item.y = y;
+      el.style.left = x + "px";
+      el.style.top = y + "px";
+    }
+    function up() {
+      dragging = false;
+      el.style.cursor = "grab";
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (moved) persistSoon();
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  /* ---------- custom color pickers ---------- */
+  function addColorPicker(container, value, label, onChange, selected) {
+    var picker = document.createElement("input");
+    picker.type = "color";
+    picker.value = value;
+    picker.className = "sw2" + (selected ? " on" : "");
+    picker.setAttribute("aria-label", label);
+    picker.title = label;
+    picker.style.cssText = "width:28px;height:28px;padding:2px;border:1px solid var(--line);border-radius:50%;background:var(--card);cursor:pointer;flex:none";
+    picker.addEventListener("input", function () { onChange(picker.value.toLowerCase(), picker); });
+    container.appendChild(picker);
+  }
+  var renderSwatchesBase = renderSwatches;
+  renderSwatches = function () {
+    renderSwatchesBase();
+    addColorPicker($("#swatches"), color, "Custom drawing and text color", function (value) {
+      color = value;
+      if (INKS.indexOf(value) === -1) INKS.push(value);
+      if (HIGHS.indexOf(value) === -1) HIGHS.push(value);
+      var box = $("#swatches"), found = false;
+      var swatches = box.querySelectorAll(".sw");
+      for (var i = 0; i < swatches.length; i++) {
+        swatches[i].classList.toggle("on", swatches[i].title === value);
+        if (swatches[i].title === value) found = true;
+      }
+      if (!found) {
+        var swatch = document.createElement("button");
+        swatch.className = "sw on";
+        swatch.style.background = value;
+        swatch.title = value;
+        swatch.addEventListener("click", function () { color = value; renderSwatches(); });
+        box.insertBefore(swatch, box.querySelector('input[type="color"]'));
+      }
+    }, false);
+  };
+  function refreshCoverPreview() {
+    var title = ($("#nb-cover").value || "").trim() || ($("#nb-name").value || "").trim() || "Untitled notebook";
+    var preview = $("#cover-preview");
+    preview.innerHTML = "";
+    preview.appendChild(buildCover({
+      color: draft.color, pattern: draft.pattern, textColor: draft.textColor, coverTitle: title
+    }));
+  }
+  function updateCoverColor(value, picker, property, containerSelector) {
+    draft[property] = value;
+    var options = $(containerSelector).querySelectorAll(".sw2");
+    for (var i = 0; i < options.length; i++) options[i].classList.remove("on");
+    picker.classList.add("on");
+    refreshCoverPreview();
+  }
+  var renderNewDialogBase = renderNewDialog;
+  renderNewDialog = function () {
+    renderNewDialogBase();
+    addColorPicker($("#cover-colors"), draft.color, "Custom notebook cover color", function (value, picker) {
+      updateCoverColor(value, picker, "color", "#cover-colors");
+    }, COVER_COLORS.indexOf(draft.color) === -1);
+    addColorPicker($("#cover-texts"), draft.textColor, "Custom cover text color", function (value, picker) {
+      updateCoverColor(value, picker, "textColor", "#cover-texts");
+    }, TEXT_COLORS.indexOf(draft.textColor) === -1);
+  };
+  $("#nb-name").addEventListener("input", renderNewDialog);
+  $("#nb-cover").addEventListener("input", renderNewDialog);
+
   renderLibrary();
 })();
 </script>
